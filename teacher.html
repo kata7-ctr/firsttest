@@ -85,13 +85,13 @@ function qr(t) {
 // PDF와 이미지를 쪽별 JPG로 바꿉니다. 글자가 든 PDF라면 글자도 함께 읽습니다.
 async function load(files) {
   const imgs = [], lines = [];
-  const jpg = (w, h, W = 1400) => { const c = document.createElement("canvas"), s = Math.min(1, W / w); c.width = w * s; c.height = h * s; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); return [c, x]; };
+  const jpg = (w, h, W = 1800) => { const c = document.createElement("canvas"), s = Math.min(1, W / w); c.width = w * s; c.height = h * s; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); return [c, x]; };
   for (const f of files) {
     if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
       if (!window.pdfjsLib) throw new Error("PDF 도구를 불러오지 못했어요. 인터넷을 확인하고 새로고침해 주세요.");
       const pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer(), cMapUrl: PDF + "cmaps/", cMapPacked: true, standardFontDataUrl: PDF + "standard_fonts/", isEvalSupported: false }).promise;
       for (let p = 1; p <= pdf.numPages; p++) {
-        const pg = await pdf.getPage(p), v = pg.getViewport({ scale: 1400 / pg.getViewport({ scale: 1 }).width }), [c, x] = jpg(v.width, v.height);
+        const pg = await pdf.getPage(p), v = pg.getViewport({ scale: 1800 / pg.getViewport({ scale: 1 }).width }), [c, x] = jpg(v.width, v.height);
         await pg.render({ canvasContext: x, viewport: v }).promise; imgs.push(c.toDataURL("image/jpeg", .8));
         lines.push(toLines((await pg.getTextContent()).items));
       }

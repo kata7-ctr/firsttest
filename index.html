@@ -20,23 +20,34 @@ select,input{display:block;width:100%;height:56px;margin-top:6px;padding:0 14px;
 .go:disabled{background:#d5d7df;color:#5c6072}
 .subs{display:grid;gap:12px}.subs p{margin:0;font-weight:600}
 .msg{min-height:27px;margin:12px 0 0;color:#b3261e;font-weight:600}
-#exam{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100vh;height:100dvh}
-#pages{overflow:auto;padding:12px}
-#pages img{display:block;width:100%;max-width:1000px;margin:0 auto 12px;background:#fff}
-#omr{display:flex;flex-direction:column;min-height:0;background:#fff;border-left:3px solid var(--omr)}
-#who{padding:12px 16px;border-bottom:2px solid var(--omr);background:var(--pale);font-weight:700}
+#exam{display:grid;grid-template-columns:minmax(0,1fr) 174px;height:100vh;height:100dvh}
+#pages{overflow:auto;padding:8px;-webkit-overflow-scrolling:touch}
+.pg{position:relative;overflow:hidden;margin:0 auto 8px;background:#fff}
+.pg img{position:absolute;max-width:none}
+#omr{display:flex;flex-direction:column;min-height:0;background:#fff;border-left:3px solid var(--omr);font-size:14px}
+#top{padding:6px 8px;border-bottom:2px solid var(--omr);background:var(--pale);font-weight:700}
+#zoom{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:4px;font-weight:600}
+#zoom button{width:40px;height:34px;padding:0;border:1px solid #b9bdcc;border-radius:8px;background:#fff;font-size:18px;font-weight:700}
 #qs{flex:1;overflow:auto}
-.q{display:flex;align-items:center;gap:10px;min-height:60px;padding:6px 12px;border-bottom:1px solid var(--line)}
-.q>b{width:30px;text-align:center;color:var(--omr)}
+.q{display:flex;align-items:center;min-height:37px;padding:0 4px;border-bottom:1px solid var(--line)}
+.q>b{width:22px;flex:none;text-align:center;color:var(--omr)}
 .q.done>b{color:var(--ink)}
-.b{display:flex;flex:1;justify-content:space-between}
-.b button{width:46px;height:46px;padding:0;border:2px solid var(--omr);border-radius:50%;background:#fff;color:var(--omr);font-weight:700}
-.b button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
-.q input{height:46px;margin:0;font-size:18px}
-.q small{display:block;font-size:13px;color:#5c6072}
-#foot{padding:12px;border-top:2px solid var(--omr)}
-#foot .msg{margin:0 0 8px;min-height:0;font-size:16px}
-@media(max-width:800px),(orientation:portrait){#exam{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 42vh}#omr{border-left:0;border-top:3px solid var(--omr)}#who{padding:6px 16px}.b{justify-content:flex-start;gap:14px}}
+.b{display:flex}
+/* 동그라미는 작아도 누르는 자리는 칸 전체입니다 */
+.b button{width:27px;height:36px;padding:0;border:0;background:none;color:var(--omr);font-size:13px;font-weight:700}
+.b span{display:block;width:23px;margin:auto;border:1.5px solid var(--omr);border-radius:50%;line-height:20px}
+.b [aria-pressed=true] span{background:var(--ink);border-color:var(--ink);color:#fff}
+.q input{height:32px;min-width:0;margin:0;padding:0 6px;border-width:1px;border-radius:6px;font-size:16px}
+.q small{display:block;padding:2px 0 0 3px;font-size:12px;line-height:1;color:#5c6072}
+#foot{padding:6px;border-top:2px solid var(--omr)}
+#foot .go{min-height:44px;border-radius:8px;font-size:16px}
+#foot .msg{margin:0 0 4px;min-height:0;font-size:14px}
+@media(max-width:800px),(orientation:portrait){
+#exam{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 23vh}
+#omr{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 170px;border-left:0;border-top:3px solid var(--omr)}
+#top{display:flex;align-items:center;justify-content:space-between;gap:10px}#zoom{margin:0;gap:8px}
+#foot{grid-area:1/2;padding:4px;border-top:0;border-bottom:2px solid var(--omr);background:var(--pale)}
+#qs{grid-area:2/1/3/3;display:grid;grid-template-columns:repeat(auto-fill,minmax(172px,1fr));align-content:start}}
 </style>
 </head>
 <body>
@@ -55,7 +66,7 @@ select,input{display:block;width:100%;height:56px;margin-top:6px;padding:0 14px;
 <main id="exam" hidden>
   <div id="pages"></div>
   <section id="omr" aria-label="답안지">
-    <div id="who"></div>
+    <div id="top"><div id="who"></div><div id="zoom">시험지 <button type="button" data-z="-1" aria-label="시험지 작게">−</button><button type="button" data-z="1" aria-label="시험지 크게">+</button></div></div>
     <div id="qs"></div>
     <div id="foot"><p class="msg" id="m2" role="alert"></p><button class="go" id="send" disabled></button></div>
   </section>
@@ -97,23 +108,54 @@ async function open_(btn, msg) {
   try {
     T = btn.dataset.t; test = tests.find(t => t.id === T);
     const { pages } = await api("pages", { t: T });
-    $("#pages").innerHTML = ""; $("#pages").scrollTop = 0;
-    pages.forEach((p, i) => { const m = new Image(); m.src = p; m.alt = `문항지 ${i + 1}쪽`; $("#pages").append(m); });
+    await showPages(pages);
     // 새로고침해도 같은 학생이면 체크한 답을 되살립니다.
     key = `diag:${T}:${me.c}:${me.n}:${me.name}`;
     let d; try { d = JSON.parse(localStorage.getItem(key)); } catch (e) {}
     ans = d ? d.ans : test.q.map(t => t === "t" ? "" : []); id = d ? d.id : newId();
     draw(); $("#m2").textContent = ""; $("#qs").inert = false;
-    $("#login").hidden = $("#end").hidden = true; $("#exam").hidden = false; $("#qs").scrollTop = 0;
+    $("#login").hidden = $("#end").hidden = true; $("#exam").hidden = false; $("#qs").scrollTop = $("#pages").scrollTop = $("#pages").scrollLeft = 0; zoom = 1; layout();
   } catch (e) { msg.textContent = e.message; }
   all.forEach(b => b.disabled = false); btn.textContent = label;
 }
+
+// 시험지 둘레의 흰 여백을 찾아 잘라 보여 줍니다. 좌우 여백은 모든 쪽에 똑같이 적용합니다.
+let sheets = [], zoom = 1;
+async function showPages(pages) {
+  sheets = await Promise.all(pages.map(async (src, i) => {
+    const m = new Image(); m.src = src; m.alt = `문항지 ${i + 1}쪽`;
+    try { await m.decode(); } catch (e) { throw new Error("문항지를 보여 줄 수 없어요. 다시 눌러 주세요."); }
+    const w = 400, h = Math.max(1, Math.round(w * m.naturalHeight / m.naturalWidth)), c = document.createElement("canvas");
+    c.width = w; c.height = h; const x = c.getContext("2d"); x.drawImage(m, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data; let l = w, r = 0, t = h, b = 0;
+    for (let j = 0; j < h; j++) for (let k = 0; k < w; k++) { const p = (j * w + k) * 4; if (Math.min(d[p], d[p + 1], d[p + 2]) < 238) { l = Math.min(l, k); r = Math.max(r, k + 1); t = Math.min(t, j); b = Math.max(b, j + 1); } }
+    if (r <= l) { l = w; r = 0; t = 0; b = h; }
+    return { m, ratio: h / w, l: (l - 6) / w, r: (r + 6) / w, t: Math.max(0, (t - 6) / h), b: Math.min(1, (b + 6) / h) };
+  }));
+  let l = Math.max(0, Math.min(...sheets.map(s => s.l))), r = Math.min(1, Math.max(...sheets.map(s => s.r)));
+  if (r <= l) { l = 0; r = 1; }
+  $("#pages").innerHTML = "";
+  sheets.forEach(s => { s.l = l; s.r = r; s.box = document.createElement("div"); s.box.className = "pg"; s.box.append(s.m); $("#pages").append(s.box); });
+}
+// 기본 크기는 처음 화면의 1.5배입니다. 화면 너비와 비슷하면 너비에 딱 맞춥니다.
+function layout() {
+  if (!sheets.length || $("#exam").hidden) return;
+  const P = $("#pages"), side = matchMedia("(max-width:800px),(orientation:portrait)").matches ? 0 : 340, frac = sheets[0].r - sheets[0].l;
+  const fit = P.clientWidth - 16; let W = Math.min(1000, innerWidth - side - 24) * 1.5 * frac;
+  if (Math.abs(W / fit - 1) < .15) W = fit;
+  W *= zoom;
+  const oldH = P.scrollHeight, oldW = P.scrollWidth, y = P.scrollTop / oldH, x = (P.scrollLeft + P.clientWidth / 2) / oldW;
+  sheets.forEach(s => { const full = W / frac, H = full * s.ratio; s.box.style.cssText = `width:${W}px;height:${H * (s.b - s.t)}px`; s.m.style.cssText = `width:${full}px;height:${H}px;left:${-full * s.l}px;top:${-H * s.t}px`; });
+  P.scrollTop = y * P.scrollHeight; if (oldW > P.clientWidth) P.scrollLeft = x * P.scrollWidth - P.clientWidth / 2;
+}
+addEventListener("resize", layout);
+$("#zoom").onclick = e => { const z = +e.target.dataset.z; if (z) { zoom = Math.min(2.5, Math.max(.5, zoom * (z > 0 ? 1.15 : 1 / 1.15))); layout(); } };
 
 function draw() {
   $("#who").textContent = `${me.c}반 ${me.n}번 ${me.name}` + (tests.length > 1 ? `, ${test.title}` : "");
   $("#qs").innerHTML = test.q.map((t, i) => `<div class="q"><b>${i + 1}</b>` + (t === "t"
     ? `<input data-i="${i}" maxlength="100" autocomplete="off" aria-label="${i + 1}번 답" placeholder="답을 쓰세요" value="${esc(ans[i])}">`
-    : `<div style="flex:1">${t === "m" ? "<small>여러 개 고를 수 있어요</small>" : ""}<div class="b">` + Array.from({ length: test.choices }, (_, k) => `<button type="button" data-i="${i}" data-k="${k + 1}" aria-label="${i + 1}번 문항 ${k + 1}번">${k + 1}</button>`).join("") + "</div></div>") + "</div>").join("");
+    : `<div style="flex:1">${t === "m" ? "<small>여러 개 가능</small>" : ""}<div class="b">` + Array.from({ length: test.choices }, (_, k) => `<button type="button" data-i="${i}" data-k="${k + 1}" aria-label="${i + 1}번 문항 ${k + 1}번"><span>${k + 1}</span></button>`).join("") + "</div></div>") + "</div>").join("");
   paint();
 }
 function paint() {
