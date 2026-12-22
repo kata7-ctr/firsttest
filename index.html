@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>진단평가</title>
+<style>
+:root{--ink:#22223a;--omr:#c2185b;--line:#efb3c8;--pale:#fdf0f4;--desk:#e9ebf0}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--desk);color:var(--ink);font:18px/1.5 Pretendard,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all}
+button,select,input{font:inherit;color:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #3f6fe0;outline-offset:2px}
+.card{max-width:480px;margin:8vh auto;padding:32px;background:#fff;border-radius:16px}
+h1{margin:0 0 24px;font-size:28px;line-height:1.3}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:block;margin-bottom:16px;font-weight:600}
+select,input{display:block;width:100%;height:56px;margin-top:6px;padding:0 14px;border:2px solid #b9bdcc;border-radius:10px;background:#fff;font-size:20px}
+.go{width:100%;min-height:60px;border:0;border-radius:12px;background:var(--omr);color:#fff;font-size:21px;font-weight:700}
+.go:disabled{background:#d5d7df;color:#5c6072}
+.msg{min-height:27px;margin:12px 0 0;color:#b3261e;font-weight:600}
+#exam{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100vh;height:100dvh}
+#pages{overflow:auto;padding:12px}
+#pages img{display:block;width:100%;max-width:1000px;margin:0 auto 12px;background:#fff}
+#omr{display:flex;flex-direction:column;min-height:0;background:#fff;border-left:3px solid var(--omr)}
+#who{padding:12px 16px;border-bottom:2px solid var(--omr);background:var(--pale);font-weight:700}
+#qs{flex:1;overflow:auto}
+.q{display:flex;align-items:center;gap:10px;min-height:60px;padding:6px 12px;border-bottom:1px solid var(--line)}
+.q>b{width:30px;text-align:center;color:var(--omr)}
+.q.done>b{color:var(--ink)}
+.b{display:flex;flex:1;justify-content:space-between}
+.b button{width:46px;height:46px;padding:0;border:2px solid var(--omr);border-radius:50%;background:#fff;color:var(--omr);font-weight:700}
+.b button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.q input{height:46px;margin:0;font-size:18px}
+.q small{display:block;font-size:13px;color:#5c6072}
+#foot{padding:12px;border-top:2px solid var(--omr)}
+#foot .msg{margin:0 0 8px;min-height:0;font-size:16px}
+@media(max-width:800px),(orientation:portrait){#exam{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 42vh}#omr{border-left:0;border-top:3px solid var(--omr)}#who{padding:6px 16px}.b{justify-content:flex-start;gap:14px}}
+</style>
+</head>
+<body>
+<form class="card" id="login">
+  <h1 id="title">평가를 불러오고 있어요</h1>
+  <div id="fields" hidden>
+    <div class="two">
+      <label>반<select id="c" required></select></label>
+      <label>번호<select id="n" required></select></label>
+    </div>
+    <label>이름<input id="name" maxlength="20" autocomplete="off" required></label>
+    <button class="go" id="start">시작하기</button>
+  </div>
+  <p class="msg" id="m1" role="alert"></p>
+</form>
+<main id="exam" hidden>
+  <div id="pages"></div>
+  <section id="omr" aria-label="답안지">
+    <div id="who"></div>
+    <div id="qs"></div>
+    <div id="foot"><p class="msg" id="m2" role="alert"></p><button class="go" id="send" disabled></button></div>
+  </section>
+</main>
+<div class="card" id="end" hidden><h1>제출했어요</h1><p>수고했어요. 이 화면을 닫아도 돼요.</p></div>
+<script src="config.js"></script>
+<script>
+const T = new URLSearchParams(location.search).get("t");
+let test, me, ans, id, key;
+const opts = (n, u) => '<option value="">선택</option>' + Array.from({ length: n }, (_, i) => `<option value="${i + 1}">${i + 1}${u}</option>`).join("");
+const filled = a => Array.isArray(a) ? a.length > 0 : !!String(a || "").trim();
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
+function save() { try { localStorage.setItem(key, JSON.stringify({ ans, id })); } catch (e) {} }
+
+(async () => {
+  if (!T) { $("#title").textContent = "선생님이 주신 QR코드를 찍어 주세요"; return; }
+  try {
+    test = await api("get", { t: T });
+    document.title = $("#title").textContent = test.title;
+    if (!test.open) { $("#m1").textContent = "마감된 평가예요."; return; }
+    $("#c").innerHTML = opts(test.classes, "반"); $("#n").innerHTML = opts(test.nums, "번");
+    $("#fields").hidden = false;
+  } catch (e) { $("#title").textContent = "평가를 열 수 없어요"; $("#m1").textContent = e.message; }
+})();
+
+$("#login").onsubmit = async e => {
+  e.preventDefault();
+  me = { c: +$("#c").value, n: +$("#n").value, name: $("#name").value.trim() };
+  if (!me.name) return;
+  $("#start").disabled = true; $("#start").textContent = "문항지를 불러오고 있어요"; $("#m1").textContent = "";
+  try {
+    const { pages } = await api("pages", { t: T });
+    pages.forEach((p, i) => { const m = new Image(); m.src = p; m.alt = `문항지 ${i + 1}쪽`; $("#pages").append(m); });
+    // 새로고침해도 같은 학생이면 체크한 답을 되살립니다.
+    key = `diag:${T}:${me.c}:${me.n}:${me.name}`;
+    let d; try { d = JSON.parse(localStorage.getItem(key)); } catch (e) {}
+    ans = d ? d.ans : test.q.map(t => t === "t" ? "" : []); id = d ? d.id : newId();
+    draw();
+    $("#login").hidden = true; $("#exam").hidden = false;
+  } catch (e) { $("#m1").textContent = e.message; $("#start").disabled = false; $("#start").textContent = "시작하기"; }
+};
+
+function draw() {
+  $("#who").textContent = `${me.c}반 ${me.n}번 ${me.name}`;
+  $("#qs").innerHTML = test.q.map((t, i) => `<div class="q"><b>${i + 1}</b>` + (t === "t"
+    ? `<input data-i="${i}" maxlength="100" autocomplete="off" aria-label="${i + 1}번 답" placeholder="답을 쓰세요" value="${esc(ans[i])}">`
+    : `<div style="flex:1">${t === "m" ? "<small>여러 개 고를 수 있어요</small>" : ""}<div class="b">` + Array.from({ length: test.choices }, (_, k) => `<button type="button" data-i="${i}" data-k="${k + 1}" aria-label="${i + 1}번 문항 ${k + 1}번">${k + 1}</button>`).join("") + "</div></div>") + "</div>").join("");
+  paint();
+}
+function paint() {
+  document.querySelectorAll("#qs [data-k]").forEach(b => b.setAttribute("aria-pressed", ans[b.dataset.i].includes(+b.dataset.k)));
+  document.querySelectorAll(".q").forEach((q, i) => q.classList.toggle("done", filled(ans[i])));
+  const left = ans.filter(a => !filled(a)).length;
+  $("#send").disabled = left > 0;
+  $("#send").textContent = left ? `${left}문항 남았어요` : "제출";
+}
+$("#qs").onclick = e => {
+  const b = e.target.closest("[data-k]"); if (!b) return;
+  const i = b.dataset.i, k = +b.dataset.k, on = ans[i].includes(k);
+  ans[i] = test.q[i] === "m" ? (on ? ans[i].filter(x => x !== k) : [...ans[i], k]) : on ? [] : [k];
+  save(); paint();
+};
+$("#qs").oninput = e => { ans[e.target.dataset.i] = e.target.value; save(); paint(); };
+$("#send").onclick = async () => {
+  if (!confirm("제출하면 답을 고칠 수 없어요. 제출할까요?")) return;
+  $("#send").disabled = true; $("#send").textContent = "제출하고 있어요"; $("#m2").textContent = "";
+  $("#qs").inert = true;
+  try {
+    await api("submit", { t: T, id, ...me, ans });
+    try { localStorage.removeItem(key); } catch (e) {}
+    $("#exam").hidden = true; $("#end").hidden = false;
+  } catch (e) { $("#m2").textContent = e.message; $("#qs").inert = false; paint(); }
+};
+</script>
+</body>
+</html>
