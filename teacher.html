@@ -18,7 +18,7 @@ input:not([type=file]),select{height:42px;padding:0 10px;border:1px solid #b9bdc
 :focus-visible{outline:3px solid #3f6fe0;outline-offset:2px}
 .top,.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.top{justify-content:space-between;margin-bottom:20px}
 .box{margin-bottom:16px;padding:20px;border-radius:12px;background:#fff}
-.t{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}.t:first-child{border:0}.t>div:first-child{flex:1;min-width:220px}
+.t{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}.t:first-child{border:0}.t>.pick{width:22px;height:22px}.t>div{flex:1;min-width:220px}
 .mute{color:var(--mute);font-size:14px}.err{color:#b3261e;font-weight:600}
 label{font-weight:600}.f{display:grid;grid-template-columns:2fr repeat(4,1fr);gap:12px}.f label>*{display:block;width:100%;margin-top:4px}
 .keys{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:20px}
@@ -63,16 +63,19 @@ async function home() {
   clearInterval(timer);
   let d; try { d = await T("list"); } catch (e) { pw = ""; return login(e.message); }
   try { sessionStorage.setItem("diagpw", pw); } catch (e) {}
-  app.innerHTML = `<div class="top"><h1>진단평가</h1><button class="p" id="new">새 평가 만들기</button></div><p class="err" id="err" role="alert"></p><div class="box">` +
-    (d.tests.map(t => `<div class="t" data-id="${esc(t.id)}"><div><b>${esc(t.title)}</b><div class="mute">${esc(t.made)} 만듦, ${t.count}명 제출${t.open ? "" : ", 마감됨"}</div></div><button data-a="res">결과 보기</button><button data-a="qr">QR코드</button><button data-a="tog">${t.open ? "마감하기" : "다시 열기"}</button></div>`).join("") || "아직 만든 평가가 없어요. ‘새 평가 만들기’를 눌러 문항지를 올려 주세요.") + "</div>";
+  app.innerHTML = `<div class="top"><h1>진단평가</h1><div class="row"><button id="multi" disabled>고른 평가를 QR코드 하나로</button><button class="p" id="new">새 평가 만들기</button></div></div><p class="err" id="err" role="alert"></p><div class="box">` +
+    (d.tests.map(t => `<div class="t" data-id="${esc(t.id)}"><input type="checkbox" class="pick" aria-label="${esc(t.title)} 고르기"><div><b>${esc(t.title)}</b><div class="mute">${esc(t.made)} 만듦, ${t.count}명 제출${t.open ? "" : ", 마감됨"}</div></div><button data-a="res">결과 보기</button><button data-a="qr">QR코드</button><button data-a="tog">${t.open ? "마감하기" : "다시 열기"}</button></div>`).join("") || "아직 만든 평가가 없어요. ‘새 평가 만들기’를 눌러 문항지를 올려 주세요.") + "</div>";
   $("#new").onclick = create;
+  const picked = () => d.tests.filter(t => app.querySelector(`[data-id="${t.id}"] .pick`).checked).reverse();
+  app.querySelectorAll(".pick").forEach(c => c.onchange = () => $("#multi").disabled = picked().length < 2);
+  $("#multi").onclick = () => { const p = picked(); qr({ id: p.map(t => t.id).join(","), title: p.map(t => t.title).join(", ") }); };
   app.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
     const id = b.closest(".t").dataset.id, t = d.tests.find(t => t.id === id);
     if (b.dataset.a === "res") results(id); else if (b.dataset.a === "qr") qr(t); else busy(b, async () => { await T("toggle", { t: id }); await home(); });
   });
 }
 function qr(t) {
-  const url = new URL("index.html?t=" + encodeURIComponent(t.id), location.href).href, q = qrcode(0, "M");
+  const url = new URL("index.html?t=" + t.id.split(",").map(encodeURIComponent).join(","), location.href).href, q = qrcode(0, "M");
   q.addData(url); q.make();
   $("#qr").innerHTML = `<h1>${esc(t.title)}</h1>${q.createSvgTag({ cellSize: 8, margin: 16, scalable: true })}<div>태블릿 카메라로 찍어 주세요</div><div class="mute">${esc(url)}</div><div class="row np"><button id="pr">인쇄</button><button id="cl">닫기</button></div>`;
   $("#qr").hidden = false; app.hidden = true;
@@ -81,7 +84,7 @@ function qr(t) {
 
 // PDF와 이미지를 쪽별 JPG로 바꿉니다. 글자가 든 PDF라면 글자도 함께 읽습니다.
 async function load(files) {
-  const imgs = []; let text = "";
+  const imgs = [], lines = [];
   const jpg = (w, h, W = 1400) => { const c = document.createElement("canvas"), s = Math.min(1, W / w); c.width = w * s; c.height = h * s; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); return [c, x]; };
   for (const f of files) {
     if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
@@ -90,24 +93,45 @@ async function load(files) {
       for (let p = 1; p <= pdf.numPages; p++) {
         const pg = await pdf.getPage(p), v = pg.getViewport({ scale: 1400 / pg.getViewport({ scale: 1 }).width }), [c, x] = jpg(v.width, v.height);
         await pg.render({ canvasContext: x, viewport: v }).promise; imgs.push(c.toDataURL("image/jpeg", .8));
-        const it = (await pg.getTextContent()).items.filter(i => i.str.trim()).map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5] })).sort((a, b) => Math.abs(a.y - b.y) > 4 ? b.y - a.y : a.x - b.x);
-        text += "\n" + it.map(i => i.s).join(" ");
+        lines.push(toLines((await pg.getTextContent()).items));
       }
     } else {
       let b; try { b = await createImageBitmap(f); } catch (e) { throw new Error(`${f.name} 파일을 열 수 없어요. PDF, JPG, PNG로 올려 주세요.`); }
       const [c, x] = jpg(b.width, b.height); x.drawImage(b, 0, 0, c.width, c.height); imgs.push(c.toDataURL("image/jpeg", .8));
     }
   }
-  return { imgs, text };
+  return { imgs, lines };
 }
-// 답지 글자에서 정답을 찾습니다. "1. ③" 꼴을 먼저 보고, 안 되면 동그라미 숫자를 순서대로 씁니다.
-function guess(text, n) {
-  const got = {}, re = /(?:^|[^\d.])(\d{1,2})\s*[.)번:]*\s*([①-⑤](?:\s*,\s*[①-⑤])*)/g; let m;
-  const nums = s => [...s].map(c => CIRC.indexOf(c) + 1).filter(Boolean);
-  while (m = re.exec(text)) if (m[1] >= 1 && m[1] <= n && !got[m[1]]) got[m[1]] = nums(m[2]);
-  const all = nums(text);
-  if (Object.keys(got).length < n * .6 && all.length === n) all.forEach((a, i) => got[i + 1] = [a]);
-  return got;
+// PDF 글자를 위치에 따라 줄로 묶고, 낱말마다 가로 위치를 계산합니다.
+function toLines(items) {
+  const it = items.filter(i => i.str.trim()).map(i => ({ s: i.str.replace(/[❶-❺]/g, c => CIRC[c.charCodeAt(0) - 0x2776]).replace(/[➀-➄]/g, c => CIRC[c.charCodeAt(0) - 0x2780]), x: i.transform[4], y: i.transform[5], w: i.width, str_len: i.str.length })).sort((a, b) => b.y - a.y);
+  const L = [];
+  it.forEach(i => { const l = L[L.length - 1]; l && Math.abs(l.y - i.y) <= 5 ? l.it.push(i) : L.push({ y: i.y, it: [i] }); });
+  return L.map(l => { l.it.sort((a, b) => a.x - b.x); return { s: l.it.map(i => i.s).join(" "), t: l.it.flatMap(i => [...i.s.matchAll(/[①-⑤]|[^\s①-⑤,]+/g)].map(m => ({ s: m[0], x: i.x + i.w * (m.index + m[0].length / 2) / i.str_len || i.x }))) }; });
+}
+// 답지에서 정답을 찾습니다. 번호 줄 아래에 정답 줄이 있는 표와 "1. ③" 꼴을 모두 읽습니다.
+function guess(lines, n) {
+  const got = {}, clash = new Set(), nums = s => [...s].map(c => CIRC.indexOf(c) + 1).filter(Boolean);
+  const put = (q, a) => { if (q < 1 || q > n || !a.length) return; if (!got[q]) got[q] = a; else if (got[q].join() !== a.join()) clash.add(+q); };
+  const heads = l => { const h = l.t.filter(t => /^\d{1,2}번?$/.test(t.s)).map(t => ({ q: parseInt(t.s), x: t.x })); return h.length > 2 && h.every((t, i) => !i || t.q === h[i - 1].q + 1) ? h : null; };
+  const rest = [];
+  for (let i = 0; i < lines.length; i++) {
+    const h = !nums(lines[i].s).length && heads(lines[i]); let hit = 0;
+    for (let j = i + 1; h && !hit && j <= i + 2 && j < lines.length; j++) {
+      if (/배점|점수/.test(lines[j].s) || heads(lines[j])) continue;
+      let a = lines[j].t.filter(t => CIRC.includes(t.s)).map(t => ({ v: CIRC.indexOf(t.s) + 1, x: t.x }));
+      if (!a.length) { a = lines[j].t.filter(t => /^[1-5]$/.test(t.s)).map(t => ({ v: +t.s, x: t.x })); if (a.length !== h.length) a = []; }
+      if (!a.length) continue;
+      const m = {}; a.forEach(t => { const q = h.reduce((p, c) => Math.abs(c.x - t.x) < Math.abs(p.x - t.x) ? c : p).q; (m[q] = m[q] || []).push(t.v); });
+      Object.keys(m).forEach(q => put(q, m[q].sort())); hit = j;
+    }
+    if (hit) i = hit; else rest.push(lines[i].s);
+  }
+  rest.forEach(s => { for (const m of s.matchAll(/(?:^|[^\d.])(\d{1,2})\s*[.)번:]*\s*([①-⑤](?:[\s,]*[①-⑤])*)/g)) put(+m[1], nums(m[2]).sort()); });
+  if (!Object.keys(got).length) rest.forEach(s => { for (const m of s.matchAll(/(?:^|\s)(\d{1,2})\s*[.)번:]+\s*([1-5])(?=\s|$)/g)) put(+m[1], [+m[2]]); });
+  const all = nums(rest.join(""));
+  if (!Object.keys(got).length && all.length === n) all.forEach((a, i) => got[i + 1] = [a]);
+  return { got, clash: [...clash].sort((a, b) => a - b) };
 }
 function drawKeys(lock) {
   $("#keys").innerHTML = key.map((k, i) => `<div class="k" data-i="${i}"><b>${i + 1}</b>` + (typeof k === "string"
@@ -127,26 +151,29 @@ const need = () => { const b = blank(); if (b.length) throw new Error(`정답이
 const KEYHELP = `<p class="mute">정답이 여러 개면 모두 누르세요. 단답형에서 여러 답을 인정하려면 ‘세종 또는 세종대왕’처럼 쓰세요.</p>`;
 
 function create() {
-  key = Array.from({ length: 25 }, () => []); choices = 5; pages = []; let text = "";
+  key = Array.from({ length: 25 }, () => []); choices = 5; pages = []; let doc = null;
   app.innerHTML = `<div class="top"><h1>새 평가 만들기</h1><button id="back">목록으로</button></div>
   <div class="box"><div class="f"><label>평가 이름<input id="ti" maxlength="60" placeholder="예: 5학년 수학 진단평가"></label><label>문항 수<input id="qn" type="number" min="1" max="60" value="25"></label><label>보기 수<select id="ch"><option>5</option><option>4</option><option>3</option></select></label><label>반 수<input id="cl" type="number" min="1" max="20" value="6"></label><label>끝번호<input id="nu" type="number" min="1" max="50" value="30"></label></div></div>
   <div class="box"><h2>문항지</h2><input type="file" id="f1" accept=".pdf,image/*" multiple aria-label="문항지 파일"><p class="mute" id="s1">PDF나 이미지를 올리세요. 이미지는 여러 장을 한 번에 고를 수 있어요.</p><div class="thumbs" id="th"></div></div>
-  <div class="box"><h2>답지와 정답</h2><div class="keys"><div><input type="file" id="f2" accept=".pdf,image/*" multiple aria-label="답지 파일"><p class="mute" id="s2">글자가 든 PDF는 객관식 정답을 자동으로 채워요. 이미지나 스캔본은 답지를 보면서 오른쪽에서 눌러 주세요.</p><div id="ansView"></div></div>
+  <div class="box"><h2>답지와 정답</h2><div class="keys"><div><input type="file" id="f2" accept=".pdf,image/*" multiple aria-label="답지 파일"><p class="mute" id="s2">글자가 든 PDF는 객관식 정답을 자동으로 채워요. 이미지나 스캔본은 답지를 보면서 오른쪽에서 눌러 주세요.</p><p id="pgs" hidden><label>읽을 쪽 <select id="pg"></select></label></p><div id="ansView"></div></div>
   <div><label>빠른 입력 <input id="fast" inputmode="numeric" placeholder="예: 31425 24153" style="width:100%"></label><p class="mute">1번부터 객관식 정답을 이어서 쓰면 차례로 채워져요.</p>${KEYHELP}<div id="keys"></div></div></div></div>
   <p class="err" id="err" role="alert"></p><button class="p" id="mk">평가 만들고 QR코드 받기</button>`;
   drawKeys();
   $("#back").onclick = home;
-  $("#qn").onchange = e => { const n = e.target.value = Math.min(60, Math.max(1, Math.floor(+e.target.value) || 1)); key = Array.from({ length: n }, (_, i) => key[i] ?? []); if (text) fill(); else drawKeys(); };
+  $("#qn").onchange = e => { const n = e.target.value = Math.min(60, Math.max(1, Math.floor(+e.target.value) || 1)); key = Array.from({ length: n }, (_, i) => key[i] ?? []); if (doc) fill(); else drawKeys(); };
   $("#ch").onchange = e => { choices = +e.target.value; key = key.map(k => typeof k === "string" ? k : k.filter(x => x <= choices)); drawKeys(); };
   $("#fast").oninput = e => { let j = 0; const d = e.target.value.replace(/\D/g, ""); key = key.map(k => typeof k === "string" || j >= d.length ? k : (d[j] >= 1 && d[j] <= choices ? [+d[j++]] : (j++, []))); drawKeys(); };
-  const fill = () => {
-    const g = guess(text, key.length), n = Object.keys(g).length;
-    key = key.map((k, i) => g[i + 1] ? g[i + 1].filter(x => x <= choices) : k); drawKeys();
-    $("#s2").textContent = n ? `${key.length}문항 중 ${n}문항의 정답을 자동으로 채웠어요. 답지와 맞는지 꼭 확인해 주세요.` : "정답을 자동으로 읽지 못했어요. 답지를 보면서 오른쪽에서 눌러 주세요.";
+  const fill = fresh => {
+    const p = $("#pg") ? $("#pg").value : "", { got: g, clash } = guess(p ? doc[p] || [] : doc.flat(), key.length), n = Object.keys(g).length;
+    key = key.map((k, i) => g[i + 1] ? g[i + 1].filter(x => x <= choices) : fresh && typeof k !== "string" ? [] : k); drawKeys();
+    const miss = key.map((k, i) => g[i + 1] ? 0 : i + 1).filter(Boolean);
+    $("#s2").textContent = !doc.flat().length ? "이미지나 스캔본이라 자동으로 읽을 수 없어요. 답지를 보면서 ‘빠른 입력’에 정답을 이어서 써 주세요."
+      : !n ? "정답을 자동으로 읽지 못했어요. 답지를 보면서 ‘빠른 입력’에 정답을 이어서 써 주세요."
+      : `${key.length}문항 중 ${n}문항의 정답을 자동으로 채웠어요. 답지와 맞는지 꼭 확인해 주세요.` + (miss.length ? ` 못 읽은 문항: ${miss.join(", ")}번.` : "") + (clash.length ? ` ${clash.join(", ")}번은 답이 두 가지로 나와요. 두 과목 답지가 한 파일에 있다면 읽을 쪽을 골라 주세요.` : "");
   };
   const up = (inp, st, fn) => $(inp).onchange = async e => { if (!e.target.files.length) return; $(st).textContent = "파일을 읽고 있어요"; $("#mk").disabled = true; try { fn(await load(e.target.files)); } catch (x) { $(st).textContent = x.message || "파일을 읽지 못했어요."; } $("#mk").disabled = false; };
   up("#f1", "#s1", r => { pages = r.imgs; $("#s1").textContent = `${pages.length}쪽을 올렸어요.`; $("#th").innerHTML = pages.map((p, i) => `<img src="${p}" alt="${i + 1}쪽">`).join(""); });
-  up("#f2", "#s2", r => { text = r.text.trim() || " "; $("#ansView").innerHTML = r.imgs.map((p, i) => `<img src="${p}" alt="답지 ${i + 1}쪽">`).join(""); fill(); });
+  up("#f2", "#s2", r => { doc = r.lines; $("#pgs").hidden = doc.length < 2; $("#pg").innerHTML = '<option value="">전체</option>' + doc.map((_, i) => `<option value="${i}">${i + 1}쪽</option>`).join(""); $("#pg").onchange = () => fill(true); $("#ansView").innerHTML = r.imgs.map((p, i) => `<img src="${p}" alt="답지 ${i + 1}쪽">`).join(""); fill(true); });
   $("#mk").onclick = e => busy(e.target, async () => {
     const title = $("#ti").value.trim(), cl = +$("#cl").value, nu = +$("#nu").value;
     if (!title) throw new Error("평가 이름을 써 주세요."); if (!pages.length) throw new Error("문항지를 올려 주세요.");

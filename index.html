@@ -18,6 +18,7 @@ label{display:block;margin-bottom:16px;font-weight:600}
 select,input{display:block;width:100%;height:56px;margin-top:6px;padding:0 14px;border:2px solid #b9bdcc;border-radius:10px;background:#fff;font-size:20px}
 .go{width:100%;min-height:60px;border:0;border-radius:12px;background:var(--omr);color:#fff;font-size:21px;font-weight:700}
 .go:disabled{background:#d5d7df;color:#5c6072}
+.subs{display:grid;gap:12px}.subs p{margin:0;font-weight:600}
 .msg{min-height:27px;margin:12px 0 0;color:#b3261e;font-weight:600}
 #exam{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100vh;height:100dvh}
 #pages{overflow:auto;padding:12px}
@@ -47,7 +48,7 @@ select,input{display:block;width:100%;height:56px;margin-top:6px;padding:0 14px;
       <label>번호<select id="n" required></select></label>
     </div>
     <label>이름<input id="name" maxlength="20" autocomplete="off" required></label>
-    <button class="go" id="start">시작하기</button>
+    <div class="subs" id="subs"></div>
   </div>
   <p class="msg" id="m1" role="alert"></p>
 </form>
@@ -59,46 +60,57 @@ select,input{display:block;width:100%;height:56px;margin-top:6px;padding:0 14px;
     <div id="foot"><p class="msg" id="m2" role="alert"></p><button class="go" id="send" disabled></button></div>
   </section>
 </main>
-<div class="card" id="end" hidden><h1>제출했어요</h1><p>수고했어요. 이 화면을 닫아도 돼요.</p></div>
+<div class="card" id="end" hidden><h1>제출했어요</h1><p id="bye">수고했어요. 이 화면을 닫아도 돼요.</p><div class="subs" id="next"></div><p class="msg" id="m3" role="alert"></p></div>
 <script src="config.js"></script>
 <script>
-const T = new URLSearchParams(location.search).get("t");
-let test, me, ans, id, key;
+const IDS = [...new Set((new URLSearchParams(location.search).get("t") || "").split(",").filter(Boolean))];
+let T, tests = [], done = [], test, me, ans, id, key;
 const opts = (n, u) => '<option value="">선택</option>' + Array.from({ length: n }, (_, i) => `<option value="${i + 1}">${i + 1}${u}</option>`).join("");
 const filled = a => Array.isArray(a) ? a.length > 0 : !!String(a || "").trim();
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
 function save() { try { localStorage.setItem(key, JSON.stringify({ ans, id })); } catch (e) {} }
 
+const list = () => tests.filter(t => !done.includes(t.id));
+const btns = a => a.map(t => `<button class="go" data-t="${esc(t.id)}">${tests.length > 1 ? esc(t.title) : "시작하기"}</button>`).join("");
 (async () => {
-  if (!T) { $("#title").textContent = "선생님이 주신 QR코드를 찍어 주세요"; return; }
+  if (!IDS.length) { $("#title").textContent = "선생님이 주신 QR코드를 찍어 주세요"; return; }
   try {
-    test = await api("get", { t: T });
-    document.title = $("#title").textContent = test.title;
-    if (!test.open) { $("#m1").textContent = "마감된 평가예요."; return; }
-    $("#c").innerHTML = opts(test.classes, "반"); $("#n").innerHTML = opts(test.nums, "번");
+    const all = await Promise.all(IDS.map(async t => ({ id: t, ...await api("get", { t }) })));
+    tests = all.filter(t => t.open);
+    document.title = $("#title").textContent = all.length > 1 ? "진단평가" : all[0].title;
+    if (!tests.length) { $("#m1").textContent = "마감된 평가예요."; return; }
+    $("#c").innerHTML = opts(Math.max(...tests.map(t => t.classes)), "반"); $("#n").innerHTML = opts(Math.max(...tests.map(t => t.nums)), "번");
+    $("#subs").innerHTML = (tests.length > 1 ? "<p>볼 과목을 누르세요</p>" : "") + btns(tests);
     $("#fields").hidden = false;
   } catch (e) { $("#title").textContent = "평가를 열 수 없어요"; $("#m1").textContent = e.message; }
 })();
 
-$("#login").onsubmit = async e => {
+$("#login").onsubmit = e => {
   e.preventDefault();
   me = { c: +$("#c").value, n: +$("#n").value, name: $("#name").value.trim() };
-  if (!me.name) return;
-  $("#start").disabled = true; $("#start").textContent = "문항지를 불러오고 있어요"; $("#m1").textContent = "";
+  if (me.name) open_(e.submitter || $("#subs button"), $("#m1"));
+};
+$("#next").onclick = e => { const b = e.target.closest("button"); if (b) open_(b, $("#m3")); };
+async function open_(btn, msg) {
+  const label = btn.textContent, all = document.querySelectorAll("[data-t]");
+  all.forEach(b => b.disabled = true); btn.textContent = "문항지를 불러오고 있어요"; msg.textContent = "";
   try {
+    T = btn.dataset.t; test = tests.find(t => t.id === T);
     const { pages } = await api("pages", { t: T });
+    $("#pages").innerHTML = ""; $("#pages").scrollTop = 0;
     pages.forEach((p, i) => { const m = new Image(); m.src = p; m.alt = `문항지 ${i + 1}쪽`; $("#pages").append(m); });
     // 새로고침해도 같은 학생이면 체크한 답을 되살립니다.
     key = `diag:${T}:${me.c}:${me.n}:${me.name}`;
     let d; try { d = JSON.parse(localStorage.getItem(key)); } catch (e) {}
     ans = d ? d.ans : test.q.map(t => t === "t" ? "" : []); id = d ? d.id : newId();
-    draw();
-    $("#login").hidden = true; $("#exam").hidden = false;
-  } catch (e) { $("#m1").textContent = e.message; $("#start").disabled = false; $("#start").textContent = "시작하기"; }
-};
+    draw(); $("#m2").textContent = ""; $("#qs").inert = false;
+    $("#login").hidden = $("#end").hidden = true; $("#exam").hidden = false; $("#qs").scrollTop = 0;
+  } catch (e) { msg.textContent = e.message; }
+  all.forEach(b => b.disabled = false); btn.textContent = label;
+}
 
 function draw() {
-  $("#who").textContent = `${me.c}반 ${me.n}번 ${me.name}`;
+  $("#who").textContent = `${me.c}반 ${me.n}번 ${me.name}` + (tests.length > 1 ? `, ${test.title}` : "");
   $("#qs").innerHTML = test.q.map((t, i) => `<div class="q"><b>${i + 1}</b>` + (t === "t"
     ? `<input data-i="${i}" maxlength="100" autocomplete="off" aria-label="${i + 1}번 답" placeholder="답을 쓰세요" value="${esc(ans[i])}">`
     : `<div style="flex:1">${t === "m" ? "<small>여러 개 고를 수 있어요</small>" : ""}<div class="b">` + Array.from({ length: test.choices }, (_, k) => `<button type="button" data-i="${i}" data-k="${k + 1}" aria-label="${i + 1}번 문항 ${k + 1}번">${k + 1}</button>`).join("") + "</div></div>") + "</div>").join("");
@@ -125,6 +137,10 @@ $("#send").onclick = async () => {
   try {
     await api("submit", { t: T, id, ...me, ans });
     try { localStorage.removeItem(key); } catch (e) {}
+    done.push(T);
+    const left = list();
+    $("#bye").textContent = left.length ? "아직 남은 과목이 있어요. 누르면 이어서 볼 수 있어요." : "수고했어요. 이 화면을 닫아도 돼요.";
+    $("#next").innerHTML = btns(left); $("#m3").textContent = "";
     $("#exam").hidden = true; $("#end").hidden = false;
   } catch (e) { $("#m2").textContent = e.message; $("#qs").inert = false; paint(); }
 };
